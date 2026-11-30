@@ -1,0 +1,5 @@
+.env
+link.txt
+__pycache__/
+venv/
+.venv/
