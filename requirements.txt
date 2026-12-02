@@ -1,0 +1,4 @@
+#Spisak biblioteka koje se koriste
+pymongo
+python-dotenv
+fastapi[standard]
