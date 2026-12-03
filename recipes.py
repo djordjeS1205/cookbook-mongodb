@@ -81,3 +81,46 @@ def search_recipes(category=None, tag=None, max_time=None, ingredient=None, q=No
         query["name"] = {"$regex": re.escape(q), "$options": "i"}
 
     return list(recipes_collection.find(query))
+
+def get_category_stats():
+    pipeline = [
+        {"$group": {
+            "_id": "$category",
+            "recipes_count": {"$sum": 1},
+            "avg_prep_time_min": {"$avg": "$prep_time_min"},
+        }},
+        {"$sort": {"recipes_count": -1, "_id": 1}},
+        {"$project": {
+            "_id": 0,
+            "category": "$_id",
+            "recipes_count": 1,
+            "avg_prep_time_min": {"$round": ["$avg_prep_time_min", 1]},
+        }},
+    ]
+    return list(recipes_collection.aggregate(pipeline))
+
+
+def get_top_rated(limit=5):
+    pipeline = [
+        {"$match": {"ratings": {"$ne": []}}},
+        {"$project": {
+            "_id": 0,
+            "name": 1,
+            "avg_rating": {"$round": [{"$avg": "$ratings"}, 2]},
+            "ratings_count": {"$size": "$ratings"},
+        }},
+        {"$sort": {"avg_rating": -1, "ratings_count": -1}},
+        {"$limit": limit},
+    ]
+    return list(recipes_collection.aggregate(pipeline))
+
+
+def get_top_ingredients(limit=5):
+    pipeline = [
+        {"$unwind": "$ingredients"},
+        {"$group": {"_id": "$ingredients.name", "recipes_count": {"$sum": 1}}},
+        {"$sort": {"recipes_count": -1, "_id": 1}},
+        {"$limit": limit},
+        {"$project": {"_id": 0, "ingredient": "$_id", "recipes_count": 1}},
+    ]
+    return list(recipes_collection.aggregate(pipeline))

@@ -1,5 +1,5 @@
 from fastapi import FastAPI, HTTPException, status, Query
-from recipes import create_recipe, get_all_recipes, get_recipe_by_name, delete_recipe, add_rating, update_recipe, search_recipes, DuplicateRecipeError
+from recipes import create_recipe, get_all_recipes, get_recipe_by_name, delete_recipe, add_rating, update_recipe, search_recipes, DuplicateRecipeError, get_category_stats, get_top_rated, get_top_ingredients
 from schemas import RecipeCreate, RecipeUpdate, RatingCreate
 
 app = FastAPI(title="Cookbook API")
@@ -83,3 +83,11 @@ def rate_recipe(name: str, data: RatingCreate):
     if not add_rating(name, data.rating):
         raise HTTPException(status_code=404, detail="Recipe not found")
     return {"message": "Rating saved"}
+
+@app.get("/stats")
+def stats(limit: int = Query(default=5, ge=1, le=50)):
+    return {
+        "categories": get_category_stats(),
+        "top_rated": get_top_rated(limit),
+        "top_ingredients": get_top_ingredients(limit),
+    }
