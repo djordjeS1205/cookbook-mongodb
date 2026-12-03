@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cookbook</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            background: #f6f5f2;
+            color: #222;
+        }
+        header {
+            background: #2f4f3a;
+            color: #fff;
+            padding: 20px 24px;
+        }
+        header h1 { margin: 0; font-size: 1.6rem; }
+        header p { margin: 4px 0 0; opacity: 0.8; font-size: 0.9rem; }
+        header a { color: #cfe8d6; }
+        main { max-width: 1000px; margin: 0 auto; padding: 24px; }
+        section { margin-bottom: 32px; }
+        h2 { font-size: 1.2rem; margin: 0 0 12px; }
+
+        .filters { display: flex; flex-wrap: wrap; gap: 8px; }
+        .filters input, .filters select {
+            padding: 8px 10px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            font-size: 0.95rem;
+        }
+        button {
+            padding: 8px 14px;
+            border: none;
+            border-radius: 6px;
+            background: #2f4f3a;
+            color: #fff;
+            cursor: pointer;
+            font-size: 0.95rem;
+        }
+        button.secondary { background: #888; }
+        button:hover { opacity: 0.9; }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 12px;
+        }
+        .card {
+            background: #fff;
+            border-radius: 8px;
+            padding: 14px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+        .card:hover { transform: translateY(-2px); }
+        .card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+        .meta { font-size: 0.85rem; color: #666; }
+        .tag {
+            display: inline-block;
+            background: #e4efe7;
+            color: #2f4f3a;
+            border-radius: 10px;
+            padding: 2px 8px;
+            font-size: 0.75rem;
+            margin: 6px 4px 0 0;
+        }
+
+        .panel {
+            background: #fff;
+            border-radius: 8px;
+            padding: 18px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+        }
+        .hidden { display: none; }
+        .detail-header { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+        .rate { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+        .rate select { padding: 6px; border-radius: 6px; }
+
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+        td, th { text-align: left; padding: 4px 6px; border-bottom: 1px solid #eee; }
+
+        #message { min-height: 1.4em; margin: 8px 0 0; font-size: 0.9rem; }
+        #message.error { color: #b00020; }
+        #message.ok { color: #2f6f3a; }
+        .empty { color: #777; font-style: italic; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Cookbook</h1>
+        <p>Python · FastAPI · MongoDB — <a href="/docs">API documentation</a></p>
+    </header>
+
+    <main>
+        <section>
+            <h2>Search recipes</h2>
+            <form id="search-form" class="filters">
+                <input id="q" placeholder="Name">
+                <select id="category">
+                    <option value="">All categories</option>
+                    <option value="breakfast">Breakfast</option>
+                    <option value="lunch">Lunch</option>
+                    <option value="dinner">Dinner</option>
+                    <option value="dessert">Dessert</option>
+                </select>
+                <input id="tag" placeholder="Tag">
+                <input id="ingredient" placeholder="Ingredient">
+                <input id="max_time" type="number" min="1" placeholder="Max time (min)">
+                <button type="submit">Search</button>
+                <button type="button" class="secondary" id="reset">Reset</button>
+            </form>
+            <p id="message"></p>
+        </section>
+
+        <section>
+            <h2>Recipes</h2>
+            <div id="recipes" class="grid"></div>
+        </section>
+
+        <section id="detail" class="panel hidden"></section>
+
+        <section>
+            <h2>Statistics</h2>
+            <div class="stats">
+                <div class="panel">
+                    <h3>Top rated</h3>
+                    <div id="top-rated"></div>
+                </div>
+                <div class="panel">
+                    <h3>Most used ingredients</h3>
+                    <div id="top-ingredients"></div>
+                </div>
+                <div class="panel">
+                    <h3>Categories</h3>
+                    <div id="categories"></div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const $ = (id) => document.getElementById(id);
+
+        function escapeHtml(value) {
+            return String(value ?? "")
+                .replaceAll("&", "&amp;")
+                .replaceAll("<", "&lt;")
+                .replaceAll(">", "&gt;")
+                .replaceAll('"', "&quot;")
+                .replaceAll("'", "&#39;");
+        }
+
+        function showMessage(text, type = "ok") {
+            $("message").textContent = text;
+            $("message").className = type;
+        }
+
+        async function api(path, options = {}) {
+            const response = await fetch(path, options);
+            const data = await response.json().catch(() => null);
+            if (!response.ok) {
+                let message = `Error ${response.status}`;
+                if (data && typeof data.detail === "string") {
+                    message = data.detail;
+                } else if (data && Array.isArray(data.detail)) {
+                    message = "Invalid input: " + data.detail.map((d) => d.msg).join(", ");
+                }
+                throw new Error(message);
+            }
+            return data;
+        }
+
+        function average(ratings) {
+            if (!ratings || ratings.length === 0) return null;
+            const sum = ratings.reduce((a, b) => a + b, 0);
+            return Math.round((sum / ratings.length) * 100) / 100;
+        }
+
+        async function loadRecipes() {
+            const params = new URLSearchParams();
+            for (const field of ["q", "category", "tag", "ingredient", "max_time"]) {
+                const value = $(field).value.trim();
+                if (value) params.append(field, value);
+            }
+
+            try {
+                const recipes = await api("/recipes?" + params.toString());
+                renderRecipes(recipes);
+                showMessage(`${recipes.length} recipe(s) found.`);
+            } catch (error) {
+                showMessage(error.message, "error");
+            }
+        }
+
+        function renderRecipes(recipes) {
+            if (recipes.length === 0) {
+                $("recipes").innerHTML = '<p class="empty">No recipes match your search.</p>';
+                return;
+            }
+            $("recipes").innerHTML = recipes.map((r) => {
+                const avg = average(r.ratings);
+                const tags = (r.tags || []).map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join("");
+                return `
+                    <div class="card" data-name="${escapeHtml(r.name)}">
+                        <h3>${escapeHtml(r.name)}</h3>
+                        <div class="meta">
+                            ${escapeHtml(r.category)} · ${escapeHtml(r.prep_time_min)} min
+                            · ${avg === null ? "no ratings" : "★ " + avg}
+                        </div>
+                        ${tags}
+                    </div>`;
+            }).join("");
+        }
+
+        async function showRecipe(name) {
+            try {
+                const r = await api("/recipes/" + encodeURIComponent(name));
+                const avg = average(r.ratings);
+                const ingredients = (r.ingredients || [])
+                    .map((i) => `<li>${escapeHtml(i.name)}: ${escapeHtml(i.quantity)} ${escapeHtml(i.unit)}</li>`)
+                    .join("");
+                const steps = (r.steps || []).map((s) => `<li>${escapeHtml(s)}</li>`).join("");
+                const options = Array.from({ length: 10 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join("");
+
+                $("detail").innerHTML = `
+                    <div class="detail-header">
+                        <div>
+                            <h2>${escapeHtml(r.name)}</h2>
+                            <div class="meta">
+                                ${escapeHtml(r.category)} · ${escapeHtml(r.prep_time_min)} min ·
+                                ${avg === null ? "no ratings yet" : `★ ${avg} (${r.ratings.length} ratings)`}
+                            </div>
+                        </div>
+                        <button class="secondary" id="close-detail">Close</button>
+                    </div>
+                    <h3>Ingredients</h3>
+                    <ul>${ingredients || '<li class="empty">none</li>'}</ul>
+                    <h3>Steps</h3>
+                    <ol>${steps || '<li class="empty">none</li>'}</ol>
+                    <div class="rate">
+                        <label for="rating">Your rating:</label>
+                        <select id="rating">${options}</select>
+                        <button id="rate-button">Rate</button>
+                    </div>`;
+
+                $("detail").classList.remove("hidden");
+                $("close-detail").onclick = () => $("detail").classList.add("hidden");
+                $("rate-button").onclick = () => rateRecipe(r.name);
+                $("detail").scrollIntoView({ behavior: "smooth" });
+            } catch (error) {
+                showMessage(error.message, "error");
+            }
+        }
+
+        async function rateRecipe(name) {
+            const rating = Number($("rating").value);
+            try {
+                await api(`/recipes/${encodeURIComponent(name)}/ratings`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ rating }),
+                });
+                showMessage(`Rated "${name}" with ${rating}.`);
+                await Promise.all([showRecipe(name), loadRecipes(), loadStats()]);
+            } catch (error) {
+                showMessage(error.message, "error");
+            }
+        }
+
+        async function loadStats() {
+            try {
+                const stats = await api("/stats");
+
+                $("top-rated").innerHTML = stats.top_rated.length === 0
+                    ? '<p class="empty">No ratings yet.</p>'
+                    : "<table>" + stats.top_rated.map((r) =>
+                        `<tr><td>${escapeHtml(r.name)}</td><td>★ ${escapeHtml(r.avg_rating)}</td><td class="meta">${escapeHtml(r.ratings_count)} ratings</td></tr>`
+                    ).join("") + "</table>";
+
+                $("top-ingredients").innerHTML = stats.top_ingredients.length === 0
+                    ? '<p class="empty">No data.</p>'
+                    : "<table>" + stats.top_ingredients.map((i) =>
+                        `<tr><td>${escapeHtml(i.ingredient)}</td><td>${escapeHtml(i.recipes_count)} recipe(s)</td></tr>`
+                    ).join("") + "</table>";
+
+                $("categories").innerHTML = stats.categories.length === 0
+                    ? '<p class="empty">No data.</p>'
+                    : "<table><tr><th>Category</th><th>Recipes</th><th>Avg time</th></tr>" + stats.categories.map((c) =>
+                        `<tr><td>${escapeHtml(c.category)}</td><td>${escapeHtml(c.recipes_count)}</td><td>${escapeHtml(c.avg_prep_time_min)} min</td></tr>`
+                    ).join("") + "</table>";
+            } catch (error) {
+                showMessage(error.message, "error");
+            }
+        }
+
+        // ---------- Events ----------
+
+        $("search-form").addEventListener("submit", (event) => {
+            event.preventDefault();
+            loadRecipes();
+        });
+
+        $("reset").addEventListener("click", () => {
+            $("search-form").reset();
+            loadRecipes();
+        });
+
+        $("recipes").addEventListener("click", (event) => {
+            const card = event.target.closest(".card");
+            if (card) showRecipe(card.dataset.name);
+        });
+
+        loadRecipes();
+        loadStats();
+    </script>
+</body>
+</html>

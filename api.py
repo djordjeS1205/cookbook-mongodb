@@ -1,9 +1,15 @@
 from fastapi import FastAPI, HTTPException, status, Query
 from recipes import create_recipe, get_all_recipes, get_recipe_by_name, delete_recipe, add_rating, update_recipe, search_recipes, DuplicateRecipeError, get_category_stats, get_top_rated, get_top_ingredients
 from schemas import RecipeCreate, RecipeUpdate, RatingCreate
+from pathlib import Path
+from fastapi.responses import FileResponse
 
 app = FastAPI(title="Cookbook API")
 
+INDEX_FILE = Path(__file__).parent / "front" / "index.html"
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(INDEX_FILE)
 
 def serialize(recipe):
     recipe["_id"] = str(recipe["_id"])

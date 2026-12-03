@@ -129,3 +129,8 @@ def test_stats(client):
     assert stats["top_rated"][1]["avg_rating"] == 7.0
     assert stats["top_ingredients"][0] == {"ingredient": "eggs", "recipes_count": 2}
     assert len(stats["categories"]) == 3
+
+def test_home_page(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
