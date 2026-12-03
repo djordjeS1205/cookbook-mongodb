@@ -1,6 +1,10 @@
 from datetime import date
 from db import recipes_collection
+import re
+from pymongo.errors import DuplicateKeyError
 
+class DuplicateRecipeError(Exception):
+    pass
 
 def create_recipe(name, category, prep_time_min, ingredients, steps, tags):
     recipe = {
@@ -13,7 +17,10 @@ def create_recipe(name, category, prep_time_min, ingredients, steps, tags):
         "ratings": [],
         "created_at": date.today().isoformat(),
     }
-    result = recipes_collection.insert_one(recipe)
+    try:
+        result = recipes_collection.insert_one(recipe)
+    except DuplicateKeyError:
+        raise DuplicateRecipeError(f"Recipe '{name}' already exists.")
     return result.inserted_id
 
 
@@ -46,11 +53,31 @@ def add_rating(name, rating):
         return True
 
 def update_recipe(recipe_id, changes):
-    result = recipes_collection.update_one(
-        {"_id": recipe_id},
-        {"$set": changes}
-    )
-    if result.matched_count == 0:
-        return False
-    else:
-        return True
+    try:
+        result = recipes_collection.update_one(
+            {"_id": recipe_id},
+            {"$set": changes}
+            )
+    except DuplicateKeyError:
+        raise DuplicateRecipeError(f"Recipe '{changes.get('name')}' already exists.")
+    return result.modified_count == 1
+
+def search_recipes(category=None, tag=None, max_time=None, ingredient=None, q=None):
+    query = {}
+
+    if category is not None:
+        query["category"] = category
+
+    if tag is not None:
+        query["tags"] = tag
+
+    if max_time is not None:
+        query["prep_time_min"] = {"$lte": max_time}
+
+    if ingredient is not None:
+        query["ingredients.name"] = {"$regex": re.escape(ingredient), "$options": "i"}
+
+    if q is not None:
+        query["name"] = {"$regex": re.escape(q), "$options": "i"}
+
+    return list(recipes_collection.find(query))

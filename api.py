@@ -1,5 +1,5 @@
-from fastapi import FastAPI, HTTPException, status
-from recipes import create_recipe, get_all_recipes, get_recipe_by_name, delete_recipe, add_rating, update_recipe
+from fastapi import FastAPI, HTTPException, status, Query
+from recipes import create_recipe, get_all_recipes, get_recipe_by_name, delete_recipe, add_rating, update_recipe, search_recipes, DuplicateRecipeError
 from schemas import RecipeCreate, RecipeUpdate, RatingCreate
 
 app = FastAPI(title="Cookbook API")
@@ -11,8 +11,20 @@ def serialize(recipe):
 
 
 @app.get("/recipes")
-def list_recipes():
-    recipes = get_all_recipes()
+def list_recipes(
+    category: str | None = None,
+    tag: str | None = None,
+    max_time: int | None = Query(default=None, gt=0),
+    ingredient: str | None = None,
+    q: str | None = None,
+):
+    recipes = search_recipes(
+        category=category,
+        tag=tag,
+        max_time=max_time,
+        ingredient=ingredient,
+        q=q,
+    )
     return [serialize(r) for r in recipes]
 
 
@@ -26,20 +38,19 @@ def read_recipe(name: str):
 
 @app.post("/recipes", status_code=status.HTTP_201_CREATED)
 def add_recipe(recipe: RecipeCreate):
-    if get_recipe_by_name(recipe.name) is not None:
-        raise HTTPException(status_code=409, detail="Recipe with this name already exists")
-
     ingredients = [i.model_dump() for i in recipe.ingredients]
-    recipe_id = create_recipe(
-        recipe.name,
-        recipe.category,
-        recipe.prep_time_min,
-        ingredients,
-        recipe.steps,
-        recipe.tags,
-    )
+    try:
+        recipe_id = create_recipe(
+            recipe.name,
+            recipe.category,
+            recipe.prep_time_min,
+            ingredients,
+            recipe.steps,
+            recipe.tags,
+        )
+    except DuplicateRecipeError as error:
+        raise HTTPException(status_code=409, detail=str(error))
     return {"id": str(recipe_id), "message": "Recipe created"}
-
 
 @app.put("/recipes/{name}")
 def edit_recipe(name: str, data: RecipeUpdate):
@@ -51,10 +62,14 @@ def edit_recipe(name: str, data: RecipeUpdate):
     if len(changes) == 0:
         raise HTTPException(status_code=400, detail="No fields to update")
 
-    if update_recipe(recipe["_id"], changes):
+    try:
+        updated = update_recipe(recipe["_id"], changes)
+    except DuplicateRecipeError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+
+    if updated:
         return {"message": "Recipe updated"}
     return {"message": "Values are the same, nothing changed"}
-
 
 @app.delete("/recipes/{name}")
 def remove_recipe(name: str):

@@ -1,4 +1,4 @@
-from recipes import create_recipe, get_all_recipes, get_recipe_by_name, delete_recipe, add_rating, update_recipe
+from recipes import create_recipe, get_all_recipes, get_recipe_by_name, delete_recipe, add_rating, update_recipe, DuplicateRecipeError
 
 def handle_add_recipe():
     print("\n--- New recipe ---")
@@ -31,7 +31,11 @@ def handle_add_recipe():
         if t != "":
             tags.append(t)
 
-    recipe_id = create_recipe(name, category, prep_time_min, ingredients, steps, tags)
+    try:
+        recipe_id = create_recipe(name, category, prep_time_min, ingredients, steps, tags)
+    except DuplicateRecipeError as error:
+        print(error)
+        return
     print(f"Recipe saved! ID: {recipe_id}")
 
 
@@ -126,7 +130,13 @@ def handle_edit():
         print("Nothing changed.")
         return
 
-    if update_recipe(r["_id"], changes):
+    try:
+        updated = update_recipe(r["_id"], changes)
+    except DuplicateRecipeError as error:
+        print(error)
+        return
+
+    if updated:
         print("Recipe updated.")
     else:
         print("Values are the same, nothing changed.")

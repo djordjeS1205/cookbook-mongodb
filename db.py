@@ -11,3 +11,7 @@ if MONGO_URI is None:
 client = MongoClient(MONGO_URI)
 db = client["cookbook"]
 recipes_collection = db["recipes"]
+recipes_collection.create_index("name", unique=True)
+recipes_collection.create_index("tags")
+recipes_collection.create_index("ingredients.name")
+recipes_collection.create_index([("category", 1), ("prep_time_min", 1)])
